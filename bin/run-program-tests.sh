@@ -13,6 +13,8 @@
 set -uo pipefail
 
 program_dir="$(realpath program-tests/maze)"
+# bin/run-program.sh sends this line before the program starts.
+launched=$'@launched\ttests.results_per_test\tprograms.stdout\n'
 exit_code=0
 
 # Runs the program, answers each call with the next argument (or "ok" once
@@ -31,6 +33,7 @@ function check {
   exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
   while IFS= read -r line <&3; do
     calls+="${line}"$'\n'
+    [[ "${line}" == @* ]] && continue
     printf '%b\n' "${1:-ok}" >&4
     shift || true
   done
@@ -54,19 +57,19 @@ function check {
 }
 
 check "calls carry their lines and replies reach the program" \
-  $'program_started\t3\nmove\t5\ncan_move\t6\nturn_left\t7\n' "finished" "a note" 3 \
+  "${launched}"$'program_started\t3\nmove\t5\ncan_move\t6\nturn_left\t7\n' "finished" "a note" 3 \
   'ok' 'ok' 'ok\ttrue' 'ok'
 
 check "a false reply takes the other branch" \
-  $'program_started\t3\nmove\t5\ncan_move\t6\nturn_right\t9\n' "finished" "a note" 3 \
+  "${launched}"$'program_started\t3\nmove\t5\ncan_move\t6\nturn_right\t9\n' "finished" "a note" 3 \
   'ok' 'ok' 'ok\tfalse' 'ok'
 
 check "an error reply stops the program with exit code 1" \
-  $'program_started\t3\nmove\t5\n' "" "" 1 \
+  "${launched}"$'program_started\t3\nmove\t5\n' "" "" 1 \
   'ok' 'error\tYou walked into a wall'
 
 check "a done reply stops the program with exit code 0" \
-  $'program_started\t3\nmove\t5\n' "" "" 0 \
+  "${launched}"$'program_started\t3\nmove\t5\n' "" "" 0 \
   'ok' 'done'
 
 exit ${exit_code}
