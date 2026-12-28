@@ -1,0 +1,16 @@
+--- a/src/cli/vm.c	2026-12-28 21:08:11
++++ b/src/cli/vm.c	2026-12-28 21:17:11
+@@ -131,9 +131,13 @@
+ 
+   return methods;
+ }
++
++// Worlds: defined in worlds_stdout.c, which sends each print as an event.
++bool worldsWrite(WrenVM* vm, const char* text);
+ 
+ static void write(WrenVM* vm, const char* text)
+ {
++  if (worldsWrite(vm, text)) return;
+   printf("%s", text);
+ }
+ 

@@ -313,8 +313,11 @@ static void worldsStart(ObjModule* module)
   worldsFindSkippedLines(module->name->value);
 }
 
+#include "worlds_stdout.c"
+
 static void worldsOnInstruction(WrenVM* vm, ObjFiber* fiber, ObjFn* fn, Value* stackStart, int offset)
 {
+  if (worldsStdoutLength > 0 && fn->module == worldsMain) worldsFlushStdout();
   if (worldsStopped) return;
   if (worldsMain == NULL)
   {
