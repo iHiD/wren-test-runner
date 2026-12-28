@@ -9,12 +9,17 @@
 # Environment:
 # INTEROP_CALLS: path of the pipe that takes the program's calls
 # INTEROP_REPLIES: path of the pipe that the replies come back on
+# WORLDS_LINE_LIMIT: how many lines to report before sending @lines_stopped (10,000 if unset)
 
 # Wren's File reads and writes at an offset, which a named pipe refuses,
 # so this script connects the pipes to the program:
 # - The program's stdin is INTEROP_REPLIES. It reads one reply with Stdin.readLine().
 # - A line that the program writes to stderr after the character U+001E goes to
 #   INTEROP_CALLS, without that character. Everything else on stderr stays on stderr.
+#
+# wrenc-worlds is Wren Console built from source with the patches in wrenc-worlds/.
+# It writes @line_started and @variable_changed for main.wren to stderr after
+# U+001E too, so they reach INTEROP_CALLS in order with the calls.
 
 # Output:
 # The program's stdout and stderr. Exits with the program's exit code.
@@ -31,25 +36,22 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n' >&9
 fi
 
 : "${INTEROP_CALLS:?}" "${INTEROP_REPLIES:?}"
 
 cd "$1" || exit 1
 
+# awk passes the lines on about ten times faster than a Bash loop, which
+# matters once every line of the program sends an event.
 forward_calls() {
-    local marker=$'\x1e' line
-    while IFS= read -r line || [[ -n ${line} ]]; do
-        if [[ ${line} == "${marker}"* ]]; then
-            printf '%s\n' "${line#"${marker}"}" >&3
-        else
-            printf '%s\n' "${line}" >&2
-        fi
-    done
+    awk -v marker=$'\x1e' '
+        index($0, marker) == 1 { print substr($0, 2); fflush(); next }
+        { print > "/dev/stderr"; fflush("/dev/stderr") }' >&3
 }
 
 {
-    wrenc main.wren 2>&1 >&4 3>&- 4>&- < "${INTEROP_REPLIES}" | forward_calls 4>&-
+    wrenc-worlds main.wren 2>&1 >&4 3>&- 4>&- < "${INTEROP_REPLIES}" | forward_calls 4>&-
     exit "${PIPESTATUS[0]}"
 } 3> "${INTEROP_CALLS}" 4>&1

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Synopsis:
-# Test bin/run-program.sh by running the program in program-tests/maze with a
+# Test bin/run-program.sh by running the programs in program-tests/ with a
 # stand-in for the caller on the other end of the two named pipes.
 
 # Output:
@@ -14,7 +14,7 @@ set -uo pipefail
 
 program_dir="$(realpath program-tests/maze)"
 # bin/run-program.sh sends this line before the program starts.
-launched=$'@launched\ttests.results_per_test\tprograms.stdout\n'
+launched=$'@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n'
 exit_code=0
 
 # Runs the program, answers each call with the next argument (or "ok" once
@@ -57,19 +57,34 @@ function check {
 }
 
 check "calls carry their lines and replies reach the program" \
-  "${launched}"$'program_started\t3\nmove\t5\ncan_move\t6\nturn_left\t7\n' "finished" "a note" 3 \
+  "${launched}"$'program_started\t3\n@line_started\t5\nmove\t5\n@line_started\t6\ncan_move\t6\n@line_started\t7\nturn_left\t7\n@line_started\t12\n@line_started\t13\n@line_started\t14\n' "finished" "a note" 3 \
   'ok' 'ok' 'ok\ttrue' 'ok'
 
 check "a false reply takes the other branch" \
-  "${launched}"$'program_started\t3\nmove\t5\ncan_move\t6\nturn_right\t9\n' "finished" "a note" 3 \
+  "${launched}"$'program_started\t3\n@line_started\t5\nmove\t5\n@line_started\t6\ncan_move\t6\n@line_started\t9\nturn_right\t9\n@line_started\t12\n@line_started\t13\n@line_started\t14\n' "finished" "a note" 3 \
   'ok' 'ok' 'ok\tfalse' 'ok'
 
 check "an error reply stops the program with exit code 1" \
-  "${launched}"$'program_started\t3\nmove\t5\n' "" "" 1 \
+  "${launched}"$'program_started\t3\n@line_started\t5\nmove\t5\n' "" "" 1 \
   'ok' 'error\tYou walked into a wall'
 
 check "a done reply stops the program with exit code 0" \
-  "${launched}"$'program_started\t3\nmove\t5\n' "" "" 0 \
+  "${launched}"$'program_started\t3\n@line_started\t5\nmove\t5\n' "" "" 0 \
   'ok' 'done'
+
+# The lines program sets a variable from a function's result, makes two calls
+# on one line, and has a function whose last line returns.
+program_dir="$(realpath program-tests/lines)"
+lines_until_limit=$'program_started\t1\n@line_started\t3\n@variable_changed\t3\twalk\t<fn>\n@line_started\t10\n@variable_changed\t4\tsteps\t2\n@line_started\t4\n@variable_changed\t4\tstep\t1\n'
+
+check "each line and each change is sent before the next line starts" \
+  "${launched}${lines_until_limit}"$'@line_started\t5\nmove\t5\n@line_started\t4\n@variable_changed\t4\tstep\t2\n@line_started\t5\nmove\t5\n@line_started\t4\n@line_started\t7\n@variable_changed\t10\ttotal\t2\n@line_started\t11\ncan_move\t11\ncan_move\t11\n@variable_changed\t11\tclear\ttrue\n@line_started\t12\n' "2" "" 0 \
+  'ok' 'ok' 'ok' 'ok\ttrue' 'ok\ttrue'
+
+export WORLDS_LINE_LIMIT=3
+check "lines stop being sent after the limit" \
+  "${launched}${lines_until_limit}"$'@lines_stopped\t5\nmove\t5\nmove\t5\ncan_move\t11\ncan_move\t11\n' "2" "" 0 \
+  'ok' 'ok' 'ok' 'ok\ttrue' 'ok\ttrue'
+unset WORLDS_LINE_LIMIT
 
 exit ${exit_code}
