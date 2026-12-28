@@ -14,7 +14,7 @@ set -uo pipefail
 
 program_dir="$(realpath program-tests/maze)"
 # bin/run-program.sh sends this line before the program starts.
-launched=$'@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n'
+launched=$'@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\n'
 exit_code=0
 
 # Runs the program, answers each call with the next argument (or "ok" once
@@ -86,5 +86,17 @@ check "lines stop being sent after the limit" \
   "${launched}${lines_until_limit}"$'@lines_stopped\t5\nmove\t5\nmove\t5\ncan_move\t11\ncan_move\t11\n' "2" "" 0 \
   'ok' 'ok' 'ok' 'ok\ttrue' 'ok\ttrue'
 unset WORLDS_LINE_LIMIT
+
+# Wren also reports total as undefined, because of the syntax error before it.
+# Only the syntax error is sent.
+program_dir="$(realpath program-tests/syntax-error)"
+check "a syntax error is sent with its line and column" \
+  "${launched}"$'@error_raised\tsyntax\t3\t\tExpect \')\' after expression.\tfile\tmain.wren\tstart_column\t11\traw\t[./main.wren line 3] Error at \',\': Expect \')\' after expression.\n' \
+  "" "[./main.wren line 3] Error at ',': Expect ')' after expression."$'\n[./main.wren line 4] Error at \'total\': Variable is used but not defined.' 65
+
+program_dir="$(realpath program-tests/runtime-error)"
+check "a runtime error is sent with the frames in main.wren, innermost first" \
+  "${launched}"$'program_started\t1\n@line_started\t3\n@line_started\t9\nmove\t9\n@line_started\t10\n@variable_changed\t5\tname\t"bob"\n@line_started\t5\n@error_raised\truntime\t5\t\tString does not implement \'shout\'.\tfile\tmain.wren\traw\tString does not implement \'shout\'.\n@error_frame_added\t5\tmain.wren\tgreet(_)\n@error_frame_added\t10\tmain.wren\t\n' \
+  "" "String does not implement 'shout'."$'\nat (script) (./main.wren line 10)\nat greet(_) (./main.wren line 5)' 70
 
 exit ${exit_code}
