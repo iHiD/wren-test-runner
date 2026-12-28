@@ -1,0 +1,86 @@
+diff -ruN a/deps/wren/src/vm/wren_compiler.c b/deps/wren/src/vm/wren_compiler.c
+--- a/deps/wren/src/vm/wren_compiler.c	2026-12-28 21:08:10
++++ b/deps/wren/src/vm/wren_compiler.c	2026-12-28 21:08:20
+@@ -5,6 +5,7 @@
+ 
+ #include "wren_common.h"
+ #include "wren_compiler.h"
++#include "worlds_trace.h"
+ #include "wren_vm.h"
+ 
+ #if WREN_DEBUG_DUMP_COMPILED_CODE
+@@ -1381,6 +1382,8 @@
+   local->length = length;
+   local->depth = compiler->scopeDepth;
+   local->isUpvalue = false;
++  worldsRecordLocal(compiler->fn->debug, name, length, compiler->numLocals,
++                    compiler->fn->code.count);
+   return compiler->numLocals++;
+ }
+ 
+@@ -1517,6 +1520,11 @@
+ // temporaries are still on the stack.
+ static void popScope(Compiler* compiler)
+ {
++  for (int i = compiler->numLocals - 1;
++       i >= 0 && compiler->locals[i].depth >= compiler->scopeDepth; i--)
++  {
++    worldsEndLocal(compiler->fn->debug, i, compiler->fn->code.count);
++  }
+   int popped = discardLocals(compiler, compiler->scopeDepth);
+   compiler->numLocals -= popped;
+   compiler->numSlots -= popped;
+diff -ruN a/deps/wren/src/vm/wren_value.c b/deps/wren/src/vm/wren_value.c
+--- a/deps/wren/src/vm/wren_value.c	2026-12-28 21:08:10
++++ b/deps/wren/src/vm/wren_value.c	2026-12-28 21:08:20
+@@ -246,6 +246,9 @@
+   FnDebug* debug = ALLOCATE(vm, FnDebug);
+   debug->name = NULL;
+   wrenIntBufferInit(&debug->sourceLines);
++  debug->locals = NULL;
++  debug->numLocals = 0;
++  debug->capacityLocals = 0;
+ 
+   ObjFn* fn = ALLOCATE(vm, ObjFn);
+   initObj(vm, &fn->obj, OBJ_FN, vm->fnClass);
+diff -ruN a/deps/wren/src/vm/wren_value.h b/deps/wren/src/vm/wren_value.h
+--- a/deps/wren/src/vm/wren_value.h	2026-12-28 21:08:11
++++ b/deps/wren/src/vm/wren_value.h	2026-12-28 21:08:20
+@@ -215,6 +215,12 @@
+   // bytecode in the function's bytecode array. The value of that element is
+   // the line in the source code that generated that instruction.
+   IntBuffer sourceLines;
++
++  // Worlds: each local's name, stack slot, and the bytecode range where it is
++  // in scope, kept for the line tracer in worlds_trace.c.
++  struct WorldsLocal { const char* name; int slot; int start; int end; }* locals;
++  int numLocals;
++  int capacityLocals;
+ } FnDebug;
+ 
+ // A loaded module and the top-level variables it defines.
+diff -ruN a/deps/wren/src/vm/wren_vm.c b/deps/wren/src/vm/wren_vm.c
+--- a/deps/wren/src/vm/wren_vm.c	2026-12-28 21:08:11
++++ b/deps/wren/src/vm/wren_vm.c	2026-12-28 21:08:20
+@@ -8,6 +8,8 @@
+ #include "wren_debug.h"
+ #include "wren_primitive.h"
+ #include "wren_vm.h"
++#include "worlds_trace.h"
++#include "worlds_trace.c"
+ 
+ #if WREN_OPT_META
+   #include "wren_opt_meta.h"
+@@ -875,7 +877,11 @@
+         DISPATCH();                                                            \
+       } while (false)
+ 
+-  #if WREN_DEBUG_TRACE_INSTRUCTIONS
++  #if 1
++    // Worlds: report each line of main.wren before it runs.
++    #define DEBUG_TRACE_INSTRUCTIONS() \
++        worldsOnInstruction(vm, fiber, fn, stackStart, (int)(ip - fn->code.data))
++  #elif WREN_DEBUG_TRACE_INSTRUCTIONS
+     // Prints the stack and instruction before each instruction is executed.
+     #define DEBUG_TRACE_INSTRUCTIONS()                                         \
+         do                                                                     \
