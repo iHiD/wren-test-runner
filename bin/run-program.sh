@@ -20,7 +20,9 @@
 # wrenc-worlds is Wren Console built from source with the patches in wrenc-worlds/.
 # It writes @line_started and @variable_changed for main.wren to stderr after
 # U+001E too, so they reach INTEROP_CALLS in order with the calls. It sends each
-# print as @stdout_written with its line in the same way, in place of stdout.
+# print as @stdout_written with its line in the same way, in place of stdout,
+# and compile and runtime errors in main.wren as @error_raised, which it also
+# prints to stderr.
 
 # Output:
 # The program's stdout and stderr. Exits with the program's exit code.
@@ -37,7 +39,7 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' >&9
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\tprograms.structured_errors\n' >&9
 fi
 
 : "${INTEROP_CALLS:?}" "${INTEROP_REPLIES:?}"

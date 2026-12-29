@@ -1,0 +1,84 @@
+diff -ruN a/deps/wren/src/vm/wren_compiler.c b/deps/wren/src/vm/wren_compiler.c
+--- a/deps/wren/src/vm/wren_compiler.c	2026-12-28 21:08:10
++++ b/deps/wren/src/vm/wren_compiler.c	2026-12-28 21:18:58
+@@ -417,6 +417,9 @@
+   #undef OPCODE
+ };
+ 
++// Worlds: holds main.wren's compile errors and sends them as events.
++#include "worlds_errors.c"
++
+ static void printError(Parser* parser, int line, const char* label,
+                        const char* format, va_list args)
+ {
+@@ -434,6 +437,7 @@
+ 
+   ObjString* module = parser->module->name;
+   const char* module_name = module ? module->value : "<unknown>";
++  worldsRecordCompileError(parser, line, label, message + strlen(label) + 2, module_name);
+ 
+   parser->vm->config.errorFn(parser->vm, WREN_ERROR_COMPILE,
+                              module_name, line, message);
+@@ -444,6 +448,7 @@
+ {
+   va_list args;
+   va_start(args, format);
++  worldsErrorStart = parser->tokenStart;
+   printError(parser, parser->currentLine, "Error", format, args);
+   va_end(args);
+ }
+@@ -463,6 +468,7 @@
+   // If the parse error was caused by an error token, the lexer has already
+   // reported it.
+   if (token->type == TOKEN_ERROR) return;
++  worldsErrorStart = token->start;
+   
+   va_list args;
+   va_start(args, format);
+@@ -3832,6 +3838,7 @@
+       error(&compiler, "Variable is used but not defined.");
+     }
+   }
++  worldsSendCompileErrors();
+   
+   return endCompiler(&compiler, "(script)", 8);
+ }
+diff -ruN a/src/cli/cli.wren b/src/cli/cli.wren
+--- a/src/cli/cli.wren	2026-12-28 21:08:11
++++ b/src/cli/cli.wren	2026-12-28 21:19:08
+@@ -11,11 +11,35 @@
+     _trace = Mirror.reflect(fiber).stackTrace
+   }
+   print() {
++    sendWorldsEvents_()
+     Stderr.print(_fiber.error)
+     var out = _trace.frames.map { |f|
+         return "at %( f.methodMirror.signature ) (%( f.methodMirror.moduleMirror.name ) line %( f.line ))"
+     }.join("\n")
+     Stderr.print(out)
++  }
++
++  // Worlds: sends the error as @error_raised with the line of the innermost
++  // frame in main.wren, then one @error_frame_added for each frame in
++  // main.wren, innermost first. bin/run-program.sh passes lines that start
++  // with U+001E to the calls pipe.
++  sendWorldsEvents_() {
++    var frames = _trace.frames.where { |f|
++      return f.methodMirror.moduleMirror.name.endsWith("main.wren")
++    }.toList
++    if (frames.isEmpty) return
++    var message = worldsEscape_(_fiber.error.toString)
++    var line = frames[-1].line
++    Stderr.print("\x1e@error_raised\truntime\t%(line)\t\t%(message)\tfile\tmain.wren\traw\t%(message)")
++    for (i in (frames.count - 1)..0) {
++      var signature = frames[i].methodMirror.signature
++      if (signature == "(script)") signature = ""
++      Stderr.print("\x1e@error_frame_added\t%(frames[i].line)\tmain.wren\t%(worldsEscape_(signature))")
++    }
++  }
++
++  worldsEscape_(text) {
++    return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+   }
+ }
+ 
